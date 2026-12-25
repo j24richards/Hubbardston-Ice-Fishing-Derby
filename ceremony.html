@@ -497,8 +497,8 @@ window.__rvHint=function(ov,msg){var h=document.createElement('div');h.className
   var db = firebase.firestore();
   // Cache data on the phone so the sheet still shows the last-known winners/volunteers/
   // donors and queues writes if the club has weak signal, syncing once it's back.
-  // synchronizeTabs lets this work even with multiple derby pages open in other tabs.
-  db.enablePersistence({synchronizeTabs: true}).catch(function(err){
+  // Only the first open tab keeps the offline copy; extra tabs connect live on their own, so they cannot stall.
+  db.enablePersistence().catch(function(err){
     console.warn('Offline cache unavailable:', err.code);
   });
   var STAFF_EMAIL = "staff@hubbardstonderby.local";
@@ -637,7 +637,9 @@ window.__rvHint=function(ov,msg){var h=document.createElement('div');h.className
     }).join('');
     Array.prototype.forEach.call(listEl.querySelectorAll('.name-del'), function(btn){
       btn.addEventListener('click', function(){
-        db.collection(collection).doc(btn.closest('.name-row').dataset.id).delete();
+        var row = btn.closest('.name-row');
+        if (!confirm('Remove ' + row.querySelector('.name-main').textContent + ' from the list?')) return;
+        db.collection(collection).doc(row.dataset.id).delete();
       });
     });
   }

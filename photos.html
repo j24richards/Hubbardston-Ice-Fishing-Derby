@@ -325,8 +325,8 @@
   var db = firebase.firestore();
   // Cache data on the phone so the page still shows the last-known photos and queues
   // writes if the club or pond has weak signal, syncing once it's back.
-  // synchronizeTabs lets this work even with multiple derby pages open in other tabs.
-  db.enablePersistence({synchronizeTabs: true}).catch(function(err){
+  // Only the first open tab keeps the offline copy; extra tabs connect live on their own, so they cannot stall.
+  db.enablePersistence().catch(function(err){
     console.warn('Offline cache unavailable:', err.code);
   });
   var storage = firebase.storage();
