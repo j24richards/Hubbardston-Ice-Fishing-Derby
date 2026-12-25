@@ -1449,6 +1449,8 @@ html.screen-mode #screenHead>div{margin-right:13rem}
         <div class="admin-row" style="margin-bottom:4px;">
           <span style="font-size:.82rem;color:var(--text-muted);">Leaderboard — pick a category to update its finishes:</span>
         </div>
+        <p id="unsentNote" role="status" style="background:var(--accent2);color:#14232b;font-weight:700;padding:8px 12px;border-radius:8px;" hidden></p>
+        <p id="tabNote" role="status" style="border:2px solid var(--accent2);padding:8px 12px;border-radius:8px;" hidden>Another derby tab was already open, so this one has no offline copy. Close the other tab and reload before weighing in.</p>
         <div id="adminCatTabs" class="admin-cat-tabs"></div>
         <div id="adminCatEditor" class="admin-cat-editor"></div>
         <details class="admin-cat-editor" style="padding:0;">
@@ -1507,6 +1509,7 @@ html.screen-mode #screenHead>div{margin-right:13rem}
           <span style="font-size:.82rem;color:var(--text-muted);width:100%;">Past Winners list — after the derby, save the final standings so they stay on the site for good (does not change the live leaderboard).</span>
           <input type="number" id="archiveYear" value="2027" min="2000" max="2100" style="width:6em;">
           <button id="archiveBtn" class="btn btn-ghost btn-sm" style="border-color:var(--border);" type="button">Save this year's results to Past Winners</button>
+          <button id="archiveDelBtn" class="btn btn-ghost btn-sm" style="border-color:var(--border);" type="button">Remove that year</button>
         </div>
         <div class="admin-row" style="flex-wrap:wrap;margin:0;">
           <span style="font-size:.82rem;color:var(--text-muted);width:100%;">Results spreadsheet — downloads every active entry (time, category, angler, weight, current placing) as a CSV file that opens in Excel or Google Sheets.</span>
@@ -1612,12 +1615,16 @@ html.screen-mode #screenHead>div{margin-right:13rem}
   (function(){
     var label = document.getElementById('cdLabel');
     if(!label) return;
-    var target = new Date(2027, 1, 20, 7, 0, 0).getTime();
+    var target = Date.parse('2027-02-20T07:00:00-05:00');
     function pad(n){ return n < 10 ? '0' + n : '' + n; }
     function tick(){
       var diff = target - Date.now();
       if(diff <= 0){
-        label.innerHTML = 'Lines are in — good luck out there!';
+        var late = -diff / 3600000; // hours since lines in
+        label.innerHTML = late >= 17 ? 'The 2027 derby is done. Thanks for fishing!'
+          : late >= 7.5 ? 'Weigh-in is closed — awards at the club'
+          : late >= 7 ? 'Lines are out — weigh in by 2:30!'
+          : 'Lines are in — good luck out there!';
         return;
       }
       var s = Math.floor(diff / 1000);
@@ -1939,6 +1946,7 @@ html.screen-mode #screenHead>div{margin-right:13rem}
   // Only the first open tab keeps the offline copy; extra tabs connect live on their own, so they cannot stall.
   db.enablePersistence().catch(function(err){
     console.warn('Offline cache unavailable:', err.code);
+    if (err.code === 'failed-precondition') { var t = document.getElementById('tabNote'); if (t) t.hidden = false; }
   });
   var storage = firebase.storage();
   var STAFF_EMAIL = "staff@hubbardstonderby.local";
@@ -2408,24 +2416,67 @@ html.screen-mode #screenHead>div{margin-right:13rem}
       return;
     }
     if (!confirmIfImplausibleWeight(name, weight)) return;
+    var cat = activeAdminCat, species = cat.replace('Youth ', '');
+    var twin = latestEntries.filter(function(e){
+      return !e.deleted && String(e.category).replace('Youth ', '') === species && e.weight === weight &&
+        String(e.angler).trim().toLowerCase() === name.toLowerCase();
+    })[0];
+    if (twin && !confirm(name + ' already has a ' + weight + ' lb fish logged under ' + twin.category + '. Is this a second fish?\n\nOK adds it. Cancel goes back.')) return;
     if (addBtn) { if (addBtn.disabled) return; addBtn.disabled = true; addBtn.textContent = 'Adding…'; }
     // Move focus off whatever's inside the panel (the Add button, or the
     // weight field if Add was triggered by Enter) so the focus guard above
     // lets the normal, near-instant re-render through instead of forcing a
     // second one from a .then() here that could clobber in-progress typing.
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    nameEl.value = ''; weightEl.value = '';
+    delete addDrafts[cat];
     db.collection('entries').add({
-      category: activeAdminCat, angler: name, weight: weight,
+      category: cat, angler: name, weight: weight,
       createdAt: firebase.firestore.FieldValue.serverTimestamp()
     }).catch(function(err){
       console.error('add entry failed', err);
+      addDrafts[cat] = { name: name, weight: String(weight) };
+      var n2 = document.getElementById('newEntryAngler'), w2 = document.getElementById('newEntryWeight');
+      if (cat === activeAdminCat && n2 && w2) { n2.value = name; w2.value = weight; }
       if (addBtn) { addBtn.disabled = false; addBtn.textContent = 'Add'; }
       alert('Could not add entry: ' + err.message);
     });
   }
 
+  // Typed-but-unsaved text survives a redraw (another phone logging a fish redraws this panel).
+  var addDrafts = {};
+  var EDIT_FIELDS = ['.admin-entry-name', '.admin-entry-weight', '.admin-entry-category'];
+  function savedValue(el){
+    if (el.tagName !== 'SELECT') return el.defaultValue;
+    for (var i = 0; i < el.options.length; i++) if (el.options[i].defaultSelected) return el.options[i].value;
+    return el.value;
+  }
+  function keepTyped(){
+    var cat = adminCatEditorEl.getAttribute('data-cat'), edits = [];
+    var n = document.getElementById('newEntryAngler'), w = document.getElementById('newEntryWeight');
+    if (cat && n && w) addDrafts[cat] = { name: n.value, weight: w.value };
+    Array.prototype.forEach.call(adminCatEditorEl.querySelectorAll('.admin-entry-row[data-id]'), function(row){
+      EDIT_FIELDS.forEach(function(sel){
+        var el = row.querySelector(sel);
+        if (el && el.value !== savedValue(el)) edits.push({ id: row.dataset.id, sel: sel, value: el.value, was: savedValue(el) });
+      });
+    });
+    return edits;
+  }
+  function restoreTyped(edits){
+    adminCatEditorEl.setAttribute('data-cat', activeAdminCat);
+    var d = addDrafts[activeAdminCat];
+    if (d) { document.getElementById('newEntryAngler').value = d.name; document.getElementById('newEntryWeight').value = d.weight; }
+    edits.forEach(function(x){
+      var el = adminCatEditorEl.querySelector('.admin-entry-row[data-id="' + x.id + '"] ' + x.sel);
+      // only put it back if nobody else changed that value in the meantime
+      if (el && savedValue(el) === x.was) el.value = x.value;
+    });
+  }
+
   function renderAdminCatEditor(){
     if (!adminCatEditorEl) return;
+    var typed = keepTyped();
     var limit = catFinishLimit(activeAdminCat);
     var youth = isYouthCat(activeAdminCat);
     var all = latestEntries.filter(function(e){ return e.category === activeAdminCat && !e.deleted; })
@@ -2466,6 +2517,7 @@ html.screen-mode #screenHead>div{margin-right:13rem}
     adminCatEditorEl.innerHTML = '<div class="admin-cat-editor-title">'+escapeHtml(activeAdminCat)+' — '+(youth?'top finish':'finishes')+'</div>' +
       (youth ? '' : '<p class="admin-cat-empty">Youth fish of this species also show on this list automatically — log them under the Youth tab only, not here.</p>') +
       (rows || '<p class="admin-cat-empty">No entries yet for this category.</p>') + addRow;
+    restoreTyped(typed);
 
     Array.prototype.forEach.call(adminCatEditorEl.querySelectorAll('.admin-entry-row:not(.admin-entry-add)'), function(row){
       row.querySelector('.admin-entry-save').addEventListener('click', function(){ saveEntryRow(row); });
@@ -2507,6 +2559,8 @@ html.screen-mode #screenHead>div{margin-right:13rem}
     var btn = document.getElementById('updateRaffleBtn');
     var val = parseFloat(input.value);
     if (!isFinite(val)) return;
+    if (val < 0) { alert('The 50/50 total cannot be negative.'); return; }
+    if (val > 2000 && !confirm('Set the 50/50 pot to $' + val.toLocaleString() + '? Check for an extra digit.')) return;
     if (btn.disabled) return;
     btn.disabled = true; btn.textContent = 'Saving…';
     db.collection('meta').doc('raffle').set({ total: val }, { merge: true }).then(function(){
@@ -2727,6 +2781,24 @@ html.screen-mode #screenHead>div{margin-right:13rem}
   window.addEventListener('offline', renderLbStatus);
   renderLbStatus();
 
+  var unsentCount = 0;
+  function paintUnsent(snap){
+    var names = [];
+    snap.forEach(function(doc){
+      if (doc.metadata && doc.metadata.hasPendingWrites) { var d = doc.data(); names.push(d.angler + ' (' + d.weight + ' lb)'); }
+    });
+    unsentCount = names.length;
+    var el = document.getElementById('unsentNote');
+    // Wait a moment so a normal, quick send never flashes the warning.
+    clearTimeout(paintUnsent.timer);
+    if (!unsentCount) { el.hidden = true; return; }
+    paintUnsent.timer = setTimeout(function(){
+      el.textContent = 'NOT SENT YET: ' + names.join(', ') + '. Saved on this phone only. Keep this page open until this message goes away.';
+      el.hidden = false;
+    }, 3000);
+  }
+  window.addEventListener('beforeunload', function(e){ if (unsentCount && auth.currentUser) { e.preventDefault(); e.returnValue = ''; } });
+
   var lbFirstSnapshot = true;
   db.collection('entries').onSnapshot({ includeMetadataChanges: true }, function(snap){
     // Connection state: results served from the phone's cache for more than a
@@ -2738,6 +2810,7 @@ html.screen-mode #screenHead>div{margin-right:13rem}
     } else {
       lbShowOffline = false;
     }
+    paintUnsent(snap);
     // Metadata-only callbacks (connection flips) shouldn't re-render the board.
     var dataChanged = lbFirstSnapshot || snap.docChanges().length > 0;
     if (dataChanged) {
@@ -2925,6 +2998,7 @@ html.screen-mode #screenHead>div{margin-right:13rem}
   if (arBtn) arBtn.addEventListener('click', function(){
     var year = parseInt(arYear.value, 10);
     if (!(year >= 2000 && year <= 2100)) { alert('Enter a four-digit year.'); return; }
+    if (practiceOn || !practiceKnown) { alert('Past Winners is public, so it cannot be saved in Practice Mode. Go live first.'); return; }
     var vis = (latestEntries || []).filter(function(e){ return !e.deleted; });
     if (!vis.length) { alert('There are no weighed fish to save yet.'); return; }
     var byCat = {}, total = 0, results = {};
@@ -2941,6 +3015,16 @@ html.screen-mode #screenHead>div{margin-right:13rem}
     }).catch(function(err){ alert('Could not save: ' + err.message); }).then(function(){
       arBtn.disabled = false; arBtn.textContent = "Save this year's results to Past Winners";
     });
+  });
+
+  var arDel = document.getElementById('archiveDelBtn');
+  if (arDel) arDel.addEventListener('click', function(){
+    var year = parseInt(arYear.value, 10), ref = db.collection('meta').doc('archive_' + year);
+    ref.get().then(function(d){
+      if (!d.exists) { alert('Nothing is saved for ' + year + '.'); return; }
+      if (!confirm('Remove the ' + year + ' results from Past Winners? The live leaderboard is not changed.')) return;
+      return ref.delete().then(function(){ alert(year + ' removed from Past Winners.'); document.getElementById('pastWinnersBody').innerHTML = ''; loadPastWinners(); });
+    }).catch(function(err){ alert('Could not remove: ' + err.message); });
   });
 
   /* ---- install button, donor strip, results CSV ---- */
@@ -3042,7 +3126,7 @@ html.screen-mode #screenHead>div{margin-right:13rem}
     }, function(){ if (alertsLbl) alertsLbl.textContent = 'Could not read the switch.'; });
     alertsBtn.addEventListener('click', function(){
       var next = !alertsEnabled;
-      var q = next ? 'Turn push alerts back on for everyone who signed up?' : 'Turn OFF all push alerts (new catches and status alerts) for everyone? The banner on the site still works.';
+      var q = next ? 'Turn push alerts back on for everyone who signed up?' + (practiceOn ? '\n\nPractice Mode is ON. Test fish WILL send real alerts.' : '') : 'Turn OFF all push alerts (new catches and status alerts) for everyone? The banner on the site still works.';
       if (!confirm(q)) return;
       alertsBtn.disabled = true; alertsBtn.textContent = 'Saving\u2026';
       db.collection('meta').doc('alerts').set({ enabled: next, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true })
@@ -3367,6 +3451,7 @@ html.screen-mode #screenHead>div{margin-right:13rem}
       Array.prototype.forEach.call(gridEl.querySelectorAll('.prize-photo-del'), function(btn){
         btn.addEventListener('click', function(){
           var id = btn.dataset.id, path = btn.dataset.path;
+          if (!confirm('Delete this prize photo? This cannot be undone.')) return;
           db.collection('prizes').doc(id).delete();
           if (path) storage.ref().child(path).delete().catch(function(err){ console.error('storage delete failed', err); });
         });

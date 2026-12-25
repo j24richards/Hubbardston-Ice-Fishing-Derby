@@ -487,6 +487,7 @@
       Array.prototype.forEach.call(photoGridEl.querySelectorAll('.photo-del'), function(btn){
         btn.addEventListener('click', function(){
           var id = btn.dataset.id, path = btn.dataset.path;
+          if (!confirm('Delete this derby photo? This cannot be undone.')) return;
           db.collection('photos').doc(id).delete();
           if (path) storage.ref().child(path).delete().catch(function(err){ console.error('storage delete failed', err); });
         });
