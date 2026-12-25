@@ -376,8 +376,12 @@
   function attemptStaffSignIn(){
     staffError.textContent = '';
     var pw = staffPassword.value;
-    auth.signInWithEmailAndPassword(STAFF_EMAIL, pw).catch(function(){
-      staffError.textContent = 'Wrong password.';
+    auth.signInWithEmailAndPassword(STAFF_EMAIL, pw).catch(function(err){
+      var code = (err && err.code) || '';
+      staffError.textContent = code === 'auth/network-request-failed' ? 'No connection. Check your signal and try again.'
+        : code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes, then try again.'
+        : /invalid-credential|wrong-password|user-not-found|invalid-login/.test(code) ? 'Wrong password. Check capital letters and spaces.'
+        : 'Sign-in failed' + (code ? ' (' + code + ')' : '') + '. Try again.';
     });
   }
   document.getElementById('staffSignIn').addEventListener('click', attemptStaffSignIn);

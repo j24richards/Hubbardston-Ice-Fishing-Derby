@@ -1450,6 +1450,7 @@ html.screen-mode #screenHead>div{margin-right:13rem}
           <span style="font-size:.82rem;color:var(--text-muted);">Leaderboard — pick a category to update its finishes:</span>
         </div>
         <p id="unsentNote" role="status" style="background:var(--accent2);color:#14232b;font-weight:700;padding:8px 12px;border-radius:8px;" hidden></p>
+        <p id="slowNote" role="status" style="background:var(--accent2);color:#14232b;font-weight:700;padding:8px 12px;border-radius:8px;" hidden>Weak signal: your last change is saved on this phone and will send on its own. Keep this page open until this message goes away.</p>
         <p id="tabNote" role="status" style="border:2px solid var(--accent2);padding:8px 12px;border-radius:8px;" hidden>Another derby tab was already open, so this one has no offline copy. Close the other tab and reload before weighing in.</p>
         <div id="adminCatTabs" class="admin-cat-tabs"></div>
         <div id="adminCatEditor" class="admin-cat-editor"></div>
@@ -1928,6 +1929,14 @@ html.screen-mode #screenHead>div{margin-right:13rem}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
+<script>
+// If Google's database software didn't load (weak signal), say so instead of "opens derby morning".
+if (!window.firebase || !firebase.auth || !firebase.firestore || !firebase.storage) {
+  var e1 = document.getElementById('leaderboardEmpty'), r1 = document.getElementById('raffleAmount');
+  if (e1) e1.textContent = 'The live leaderboard did not load. Check your signal and reload this page.';
+  if (r1) r1.textContent = 'Not loaded';
+}
+</script>
 <script>
 (function(){
   var firebaseConfig = {
@@ -2563,7 +2572,7 @@ html.screen-mode #screenHead>div{margin-right:13rem}
     if (val > 2000 && !confirm('Set the 50/50 pot to $' + val.toLocaleString() + '? Check for an extra digit.')) return;
     if (btn.disabled) return;
     btn.disabled = true; btn.textContent = 'Saving…';
-    db.collection('meta').doc('raffle').set({ total: val }, { merge: true }).then(function(){
+    watchSave(db.collection('meta').doc('raffle').set({ total: val }, { merge: true }), btn, 'Update Total').then(function(){
       btn.disabled = false; btn.textContent = 'Update Total';
       input.value = '';
     }).catch(function(err){
@@ -2594,7 +2603,7 @@ html.screen-mode #screenHead>div{margin-right:13rem}
     });
     if (!any) return;
     btn.disabled = true; btn.textContent = 'Saving…';
-    db.collection('meta').doc('hourlyDrawings').set(updates, { merge: true }).then(function(){
+    watchSave(db.collection('meta').doc('hourlyDrawings').set(updates, { merge: true }), btn, 'Save Drawing Amounts').then(function(){
       btn.disabled = false; btn.textContent = 'Save Drawing Amounts';
       Array.prototype.forEach.call(document.querySelectorAll('.drawInput'), function(input){ input.value = ''; });
     }).catch(function(err){
@@ -2611,6 +2620,22 @@ html.screen-mode #screenHead>div{margin-right:13rem}
   });
 
   var latestEntries = [];
+
+  // With no signal a save waits (and sends itself later), so free the button and say so.
+  var slowSaves = 0;
+  function paintSlow(){ var el = document.getElementById('slowNote'); if (el) el.hidden = !slowSaves; }
+  function watchSave(p, btn, label, keepLocked){
+    var slow = false;
+    var timer = setTimeout(function(){
+      slow = true; slowSaves++; paintSlow();
+      if (!btn) return;
+      if (keepLocked) btn.textContent = 'Waiting for signal…';
+      else { btn.disabled = false; btn.textContent = label; }
+    }, 5000);
+    function done(){ clearTimeout(timer); if (slow) { slowSaves--; paintSlow(); } }
+    p.then(done, done);
+    return p;
+  }
 
   // Practice Mode: the public sees an empty board, no 50/50 total and no hourly winners.
   var practiceOn = false, practiceKnown = false, raffleTotalNow = 0, winnersNow = {};
@@ -2797,7 +2822,7 @@ html.screen-mode #screenHead>div{margin-right:13rem}
       el.hidden = false;
     }, 3000);
   }
-  window.addEventListener('beforeunload', function(e){ if (unsentCount && auth.currentUser) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', function(e){ if ((unsentCount || slowSaves) && auth.currentUser) { e.preventDefault(); e.returnValue = ''; } });
 
   var lbFirstSnapshot = true;
   db.collection('entries').onSnapshot({ includeMetadataChanges: true }, function(snap){
@@ -2861,7 +2886,7 @@ html.screen-mode #screenHead>div{margin-right:13rem}
   function saveIceReport(text, btn, label){
     if (btn && btn.disabled) return;
     if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
-    db.collection('meta').doc('ice').set({ text: text, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true })
+    watchSave(db.collection('meta').doc('ice').set({ text: text, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true }), btn, label)
       .then(function(){ if (btn) { btn.disabled = false; btn.textContent = label; } })
       .catch(function(err){
         console.error('ice report save failed', err);
@@ -2966,7 +2991,7 @@ html.screen-mode #screenHead>div{margin-right:13rem}
       upd[inp.getAttribute('data-slot')] = v ? v : firebase.firestore.FieldValue.delete();
     });
     hwBtn.disabled = true; hwBtn.textContent = 'Saving…';
-    db.collection('meta').doc('hourlyWinners').set(upd, { merge: true }).then(function(){
+    watchSave(db.collection('meta').doc('hourlyWinners').set(upd, { merge: true }), hwBtn, 'Save Winners').then(function(){
       Array.prototype.forEach.call(document.querySelectorAll('.winInput'), function(i){ i.dataset.dirty = ''; });
     }).catch(function(err){ alert('Could not save winners: ' + err.message); }).then(function(){
       hwBtn.disabled = false; hwBtn.textContent = 'Save Winners';
@@ -3144,7 +3169,7 @@ html.screen-mode #screenHead>div{margin-right:13rem}
     // A fresh number on every push request; the Cloud Function sends one alert
     // each time this value changes (see sendStatusAlert).
     if (sendPush) data.pushRequestedAt = Date.now();
-    db.collection('meta').doc('status').set(data, { merge: true }).then(function(){
+    watchSave(db.collection('meta').doc('status').set(data, { merge: true }), btn, label, sendPush).then(function(){
       if (btn) { btn.disabled = false; btn.textContent = label; }
       if (sendPush && statusPushChk) statusPushChk.checked = false;
     }).catch(function(err){
