@@ -789,6 +789,11 @@
     .prize-photo-del{ width:34px;height:34px;font-size:1rem; }
   }
 
+  /* Tablets used at the weigh table are wider than phones but still tapped. */
+  @media (pointer:coarse){
+    .lb-del,.prize-photo-del{ min-width:34px;min-height:34px; }
+  }
+
   /* ---------- DERBY DAY WEATHER ---------- */
 section.block[hidden]{display:none;}
 .wx-main{

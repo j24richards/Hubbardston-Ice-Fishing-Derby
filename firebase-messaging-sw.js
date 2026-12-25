@@ -101,6 +101,9 @@ self.addEventListener('fetch', function(event){
 
 // Background messages (tab closed / phone locked) show a system notification.
 messaging.onBackgroundMessage(function(payload) {
+  // Firebase has already shown any message that carries its own notification
+  // block; showing it again here made Derby update alerts appear twice.
+  if (payload.notification) return;
   var title = (payload.notification && payload.notification.title) || 'Hubbardston Ice Fishing Derby';
   var body = (payload.notification && payload.notification.body) || 'The leaderboard just updated.';
   self.registration.showNotification(title, {
