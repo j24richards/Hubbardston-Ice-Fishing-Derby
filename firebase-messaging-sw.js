@@ -27,7 +27,7 @@ var messaging = firebase.messaging();
 // Only same-site GET requests are touched: the live leaderboard, banner and
 // notifications talk to Google's servers directly and are never cached here.
 var SHELL_CACHE = 'derby-shell-v2';
-var SHELL_FILES = ['./', 'index.html', 'photos.html', 'manifest.json', 'icon-192.png', 'hero-photo.webp', 'brand-mark.webp', 'bass-flag.webp', 'bass-flag-nopole.webp', 'pond-map.webp', 'pond-map-phone.webp'];
+var SHELL_FILES = ['./', 'index.html', 'photos.html', 'ceremony.html', 'show.html', 'manifest.json', 'icon-192.png', 'hero-photo.webp', 'brand-mark.webp', 'bass-flag.webp', 'bass-flag-nopole.webp', 'pond-map.webp', 'pond-map-phone.webp'];
 
 self.addEventListener('install', function(event){
   self.skipWaiting();

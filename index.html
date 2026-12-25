@@ -2374,20 +2374,23 @@ if (!window.firebase || !firebase.auth || !firebase.firestore || !firebase.stora
     // render from here would just risk landing a beat later and wiping out
     // anything staff has since started typing elsewhere in the panel.
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    var payload = { angler: name, weight: weight, category: category };
     var origAngler = row.dataset.origAngler;
     var origWeight = parseFloat(row.dataset.origWeight);
     var origCategory = row.dataset.origCategory;
-    if (name !== origAngler || weight !== origWeight || category !== origCategory) {
-      // Append (never overwrite) what this entry looked like right before this
-      // save onto its edit history — so a wrong number, wrong name, or wrong
-      // category (easy to do when two of you are both editing on phones) can
-      // always be reverted from the entry log, no matter how many edits ago it
-      // was, not just the most recent one.
-      payload.edits = firebase.firestore.FieldValue.arrayUnion({
-        angler: origAngler, weight: origWeight, category: origCategory, changedAt: new Date()
-      });
-    }
+    // Send only what was changed on THIS screen, so a stale row can't undo the other phone's fix.
+    var payload = {};
+    if (name !== origAngler) payload.angler = name;
+    if (weight !== origWeight) payload.weight = weight;
+    if (category !== origCategory) payload.category = category;
+    if (!Object.keys(payload).length) { renderAdminCatEditor(); return; }
+    var now = latestEntries.filter(function(e){ return e.id === id; })[0] || { angler: origAngler, weight: origWeight, category: origCategory };
+    var was = { angler: origAngler, weight: origWeight, category: origCategory };
+    var clash = Object.keys(payload).some(function(k){ return now[k] !== was[k] && now[k] !== payload[k]; });
+    if (clash && !confirm('This fish was just changed on another phone to: ' + now.angler + ', ' + now.weight + ' lb, ' + now.category + '.\n\nOK saves your change over it. Cancel keeps theirs.')) { renderAdminCatEditor(); return; }
+    // Keep what the entry looked like right before this save, so it can be reverted from the entry log.
+    payload.edits = firebase.firestore.FieldValue.arrayUnion({
+      angler: now.angler, weight: now.weight, category: now.category, changedAt: new Date()
+    });
     db.collection('entries').doc(id).update(payload).catch(function(err){
       console.error('save entry failed', err);
       if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Save'; }
