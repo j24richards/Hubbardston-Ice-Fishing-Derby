@@ -2990,9 +2990,11 @@ if (!window.firebase || !firebase.auth || !firebase.firestore || !firebase.stora
   if (hwBtn) hwBtn.addEventListener('click', function(){
     var upd = {};
     Array.prototype.forEach.call(document.querySelectorAll('.winInput'), function(inp){
+      if (inp.dataset.dirty !== '1') return;
       var v = inp.value.trim().slice(0, 40);
       upd[inp.getAttribute('data-slot')] = v ? v : firebase.firestore.FieldValue.delete();
     });
+    if (!Object.keys(upd).length) return;
     hwBtn.disabled = true; hwBtn.textContent = 'Saving…';
     watchSave(db.collection('meta').doc('hourlyWinners').set(upd, { merge: true }), hwBtn, 'Save Winners').then(function(){
       Array.prototype.forEach.call(document.querySelectorAll('.winInput'), function(i){ i.dataset.dirty = ''; });

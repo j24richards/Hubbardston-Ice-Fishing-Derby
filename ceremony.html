@@ -608,6 +608,7 @@ window.__rvHint=function(ov,msg){var h=document.createElement('div');h.className
     }
     emptyEl.hidden = true;
     var byCat = {};
+    setTimeout(function(){ if (window.__winnersChanged) window.__winnersChanged(); }, 0);
     entries.forEach(function(e){ (byCat[e.category] = byCat[e.category] || []).push(e); });
     var rankLabels4 = ['1st','2nd','3rd','4th'];
     groupsEl.innerHTML = CATEGORY_ORDER.map(function(cat){
@@ -848,6 +849,10 @@ window.__rvHint=function(ov,msg){var h=document.createElement('div');h.className
         tmo(phRef.get().then(function(d){ if (d.exists) photos = d.data().items || []; }).catch(function(){}))
       ]).then(function(){
         rev = buildReveal(hw, pot); shw = buildShow(photos);
+        var took = JSON.stringify(readWinners());
+        window.__winnersChanged = function(){
+          if (!rc.hidden && JSON.stringify(readWinners()) !== took) $('rcHint').innerHTML = '<b style="color:#ffb454;">A weight changed after this show was loaded. Close the remote and start it again before announcing winners.</b>';
+        };
         mode = 'off'; sid = Date.now(); idx = 0; step = 0; paused = false; seq = Date.now() % 100000;
         publish({ slides: [] });
         $('rcHint').innerHTML = 'On the TV, open <b>' + escapeHtml(location.host) + '/show.html</b> (laptop, cast tab or the TV’s browser) and press F or click for full screen. Both devices need internet. The winners were captured just now; if a weight changes, close the remote and start it again.';
